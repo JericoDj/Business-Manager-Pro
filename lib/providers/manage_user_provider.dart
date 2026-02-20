@@ -59,7 +59,7 @@ class ManageUserProvider extends ChangeNotifier {
       }),
     );
 
-    print(users);
+    // print(users);
 
     isLoading = false;
     notifyListeners();
@@ -72,6 +72,7 @@ class ManageUserProvider extends ChangeNotifier {
     required String email,
     required String homeAddress,
     required String birthDate,
+    required String role,
   }) async {
     try {
       if (companyId.isEmpty) return "Company ID missing.";
@@ -83,7 +84,7 @@ class ManageUserProvider extends ChangeNotifier {
         "email": email,
         "homeAddress": homeAddress,
         "dateOfBirth": birthDate,
-        "role": null, // Offline user
+        "role": role,
         "businessId": companyId,
         "createdAt": FieldValue.serverTimestamp(),
       });

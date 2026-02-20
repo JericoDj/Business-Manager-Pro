@@ -11,6 +11,7 @@ class CompanyDocumentService {
 
   // Upload document and save metadata
   Future<void> uploadDocument({
+    required String businessId,
     required File file,
     required String title,
     required String status,
@@ -32,6 +33,7 @@ class CompanyDocumentService {
 
       final doc = CompanyDocumentModel(
         id: docId,
+        businessId: businessId,
         title: title,
         status: status,
         expiryDate: expiryDate,
@@ -48,10 +50,11 @@ class CompanyDocumentService {
   }
 
   // Get stream of documents
-  Stream<List<CompanyDocumentModel>> getDocuments() {
+  Stream<List<CompanyDocumentModel>> getDocuments(String businessId) {
     return _firestore
         .collection(_collectionPath)
-        .orderBy('createdAt', descending: true)
+        .where('businessId', isEqualTo: businessId)
+        // .orderBy('createdAt', descending: true) // Requires index
         .snapshots()
         .map((snapshot) {
           return snapshot.docs

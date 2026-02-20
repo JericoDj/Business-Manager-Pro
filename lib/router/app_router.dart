@@ -16,18 +16,21 @@ import 'package:my_business_manager/screens/authentication/forgot_password.dart'
     show ForgotPasswordScreen;
 import 'package:my_business_manager/screens/authentication/login_screen.dart'
     show LoginScreen;
-import 'package:my_business_manager/screens/authentication/register_business_screen.dart';
+
 import 'package:my_business_manager/screens/authentication/register_screen.dart';
 import 'package:my_business_manager/screens/privacy_policy_screen.dart';
 import 'package:my_business_manager/screens/shared%20screen/document_details_screen.dart'
     show DocumentDetailsScreen;
 import 'package:my_business_manager/screens/users/dashboard_screen.dart';
 import '../../screens/profile/profile_screen.dart';
+import '../../screens/profile/change_password_screen.dart';
+import '../../screens/profile/help_support_screen.dart';
 import '../../screens/payment/success_screen.dart';
 
 import 'navigator_key.dart';
 import '../screens/admin/manage_users/admin_user_document_dashboard_screen.dart';
 import '../screens/admin/company_documents/company_documents_screen.dart';
+import '../screens/organization/create_organization_screen.dart';
 
 GoRouter appRouter = GoRouter(
   debugLogDiagnostics: true,
@@ -50,10 +53,7 @@ GoRouter appRouter = GoRouter(
       builder: (context, state) => const ForgotPasswordScreen(),
     ),
     GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
-    GoRoute(
-      path: '/register-business',
-      builder: (_, __) => const RegisterBusinessScreen(),
-    ),
+
     GoRoute(
       path: '/document-details',
       builder: (_, state) {
@@ -62,6 +62,18 @@ GoRouter appRouter = GoRouter(
       },
     ),
     GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
+    GoRoute(
+      path: '/change-password',
+      builder: (_, __) => const ChangePasswordScreen(),
+    ),
+    GoRoute(
+      path: '/help-support',
+      builder: (_, __) => const HelpSupportScreen(),
+    ),
+    GoRoute(
+      path: '/create-organization',
+      builder: (_, __) => const CreateOrganizationScreen(),
+    ),
     GoRoute(path: '/success', builder: (_, __) => const SuccessScreen()),
 
     /// ================================

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -8,7 +7,7 @@ import 'package:file_picker/file_picker.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/subscription_provider.dart';
-import '../../widgets/subscription_dialog.dart';
+
 import '../../utils/my_colors.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -35,7 +34,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImage(AuthProvider auth) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       withData: true,
@@ -48,10 +47,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (bytes == null) return;
 
-    final error = await context.read<AuthProvider>().uploadProfileImage(
-      bytes: bytes,
-      fileName: name,
-    );
+    final error = await auth.uploadProfileImage(bytes: bytes, fileName: name);
 
     if (!mounted) return;
 
@@ -64,31 +60,229 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _showSubscriptionDialog(
+  Future<void> _showEditProfileDialog(
     BuildContext context,
-    String currentPlan,
-    String businessId,
-  ) {
+    Map<String, dynamic> user,
+    AuthProvider auth,
+  ) async {
+    final nameController = TextEditingController(text: user['name']);
+    final phoneController = TextEditingController(text: user['phone']);
+    bool isLoading = false;
+
+    await showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              title: Text(
+                "Edit Profile",
+                style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(
+                      labelText: "Name",
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: phoneController,
+                    decoration: const InputDecoration(
+                      labelText: "Phone",
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.phone,
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("Cancel"),
+                ),
+                ElevatedButton(
+                  onPressed:
+                      isLoading
+                          ? null
+                          : () async {
+                            setState(() => isLoading = true);
+                            final error = await auth.updateUserProfile(
+                              name: nameController.text.trim(),
+                              phone: phoneController.text.trim(),
+                            );
+                            if (!context.mounted) return;
+                            setState(() => isLoading = false);
+
+                            if (error == null) {
+                              Navigator.pop(context);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text("Profile updated successfully"),
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(error),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          },
+                  child:
+                      isLoading
+                          ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : const Text("Save"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showJoinOrganizationDialog(
+    BuildContext context,
+    AuthProvider auth,
+  ) async {
     showDialog(
       context: context,
-      builder:
-          (_) => SubscriptionDialog(
-            currentPlanId: currentPlan,
-            businessId: businessId,
-            onPlanSelected: (newPlan) {
-              context.read<SubscriptionProvider>().upgradePlan(
-                businessId,
-                newPlan,
-              );
-            },
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          title: Text(
+            "Join Organization",
+            style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
           ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: FutureBuilder<List<Map<String, dynamic>>>(
+              future: auth.findPendingInvitations(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const SizedBox(
+                    height: 100,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return Text("Error: ${snapshot.error}");
+                }
+
+                final invitations = snapshot.data ?? [];
+
+                if (invitations.isEmpty) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.mark_email_read_outlined,
+                        size: 48,
+                        color: Colors.grey,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        "No pending invitations found for your email.",
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.roboto(color: Colors.grey),
+                      ),
+                    ],
+                  );
+                }
+
+                return ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: invitations.length,
+                  separatorBuilder: (_, __) => const Divider(),
+                  itemBuilder: (context, index) {
+                    final invite = invitations[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        invite['companyName'] ?? "Unknown Business",
+                        style: GoogleFonts.roboto(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text("Role: ${invite['role']}"),
+                      trailing: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: MyColors.accent,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () async {
+                          // Join logic
+                          Navigator.pop(
+                            context,
+                          ); // Close dialog first? Or show loading?
+
+                          // Show loading snackbar or keep dialog open?
+                          // Let's close and show snackbar for simplicity
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text("Joining...")),
+                          );
+
+                          final error = await auth.joinOrganization(
+                            pendingUserDocId: invite['id'],
+                            businessId: invite['businessId'],
+                            role: invite['role'],
+                            companyName: invite['companyName'],
+                          );
+
+                          if (!context.mounted) return;
+
+                          if (error == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  "Successfully joined! Switching...",
+                                ),
+                              ),
+                            );
+                            // It should auto-switch due to logic in provider
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text("Failed to join: $error"),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text("Join"),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Close"),
+            ),
+          ],
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final sub = context.watch<SubscriptionProvider>();
+    // final sub = context.watch<SubscriptionProvider>(); // No longer used
 
     final user = auth.currentUserProfile;
     if (user == null) {
@@ -116,17 +310,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Container(
+          child: SizedBox(
             width: contentWidth,
             child: Column(
               children: [
-                _profileHeader(user),
+                _header(user, auth),
                 const SizedBox(height: 24),
-                _businessCard(user, sub),
+                _businessCard(user),
                 const SizedBox(height: 24),
-                _logoutButton(auth),
-                const SizedBox(height: 12),
-                _deleteAccountButton(auth),
+                _sectionHeader("Account Settings"),
+                _settingsTile(
+                  icon: Icons.group_add_outlined,
+                  title: "Join Organization",
+                  onTap: () => _showJoinOrganizationDialog(context, auth),
+                ),
+                _settingsTile(
+                  icon: Icons.person_outline,
+                  title: "Edit Profile",
+                  onTap: () => _showEditProfileDialog(context, user, auth),
+                ),
+                _settingsTile(
+                  icon: Icons.lock_outline,
+                  title: "Change Password",
+                  onTap: () => context.push('/change-password'),
+                ),
+                // Notifications removed
+                const SizedBox(height: 24),
+                _sectionHeader("Support"),
+                _settingsTile(
+                  icon: Icons.help_outline,
+                  title: "Help & Support",
+                  onTap: () => context.push('/help-support'),
+                ),
+                _settingsTile(
+                  icon: Icons.privacy_tip_outlined,
+                  title: "Privacy Policy",
+                  onTap: () {
+                    context.push("/privacy-policy");
+                  },
+                ),
+                const SizedBox(height: 32),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      await auth.logout();
+                      if (context.mounted) {
+                        context.go('/login');
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red.shade50,
+                      foregroundColor: Colors.red,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      "Log Out",
+                      style: GoogleFonts.outfit(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Center(
+                  child: TextButton(
+                    onPressed: () => _showDeleteAccountDialog(context, auth),
+                    child: Text(
+                      "Delete Account",
+                      style: GoogleFonts.outfit(color: Colors.grey),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -135,439 +396,276 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // ------------------------------------------------------------
-  // PROFILE HEADER
-  // ------------------------------------------------------------
-  Widget _profileHeader(Map<String, dynamic> user) {
-    final photoURL = user['photoURL'] ?? "";
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Stack(
-            alignment: Alignment.bottomRight,
-            children: [
-              CircleAvatar(
-                radius: 56,
-                backgroundColor: Colors.grey.shade200,
-                backgroundImage:
-                    photoURL.isNotEmpty
-                        ? NetworkImage(photoURL)
-                        : const AssetImage("assets/default_avatar.png")
-                            as ImageProvider,
+  Widget _header(Map<String, dynamic> user, AuthProvider auth) {
+    return Column(
+      children: [
+        Stack(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 4),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
-              InkWell(
-                onTap: _pickImage,
+              child: CircleAvatar(
+                radius: 50,
+                backgroundColor: MyColors.lightShade,
+                backgroundImage:
+                    user['photoURL'] != null
+                        ? NetworkImage(user['photoURL'])
+                        : null,
+                child:
+                    user['photoURL'] == null
+                        ? Text(
+                          (user['name'] ?? "U")[0].toUpperCase(),
+                          style: GoogleFonts.outfit(
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold,
+                            color: MyColors.primary,
+                          ),
+                        )
+                        : null,
+              ),
+            ),
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: GestureDetector(
+                onTap: () => _pickImage(auth),
                 child: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: MyColors.darkShade,
+                    color: MyColors.primary,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.camera_alt, color: Colors.white),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          Text(
-            user['name'] ?? "User",
-            style: GoogleFonts.roboto(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: MyColors.darkShade,
-            ),
-          ),
-
-          const SizedBox(height: 4),
-
-          Text(
-            user['email'] ?? "",
-            style: GoogleFonts.roboto(color: Colors.grey),
-          ),
-
-          const SizedBox(height: 10),
-
-          Chip(
-            label: Text(
-              (user['role'] ?? "employee").toUpperCase(),
-              style: GoogleFonts.roboto(
-                color: MyColors.darkShade,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            backgroundColor: MyColors.accent.withOpacity(0.15),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ------------------------------------------------------------
-  // BUSINESS + SUBSCRIPTION CARD
-  // ------------------------------------------------------------
-  Widget _businessCard(Map<String, dynamic> user, SubscriptionProvider sub) {
-    final businessId = user['businessId'] ?? "—";
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Business & Subscription",
-            style: GoogleFonts.roboto(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: MyColors.darkShade,
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          _infoRow(
-            Icons.business,
-            "Company",
-            user['companyName'] ?? user['businessId'] ?? "—",
-          ),
-
-          // Show company code with copy button only for admin/super_admin
-          if (user['role'] == 'admin' || user['role'] == 'super_admin') ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Icon(Icons.vpn_key, color: MyColors.darkShade),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "Company Code",
-                        style: GoogleFonts.roboto(
-                          fontSize: 12,
-                          color: Colors.grey,
-                        ),
-                      ),
-                      Text(
-                        user['businessId'] ?? "—",
-                        style: GoogleFonts.roboto(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: MyColors.darkShade,
-                        ),
-                      ),
-                    ],
+                  child: const Icon(
+                    Icons.camera_alt,
+                    color: Colors.white,
+                    size: 20,
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.copy, size: 20),
-                  tooltip: "Copy Company Code",
-                  onPressed: () {
-                    Clipboard.setData(
-                      ClipboardData(text: user['businessId'] ?? ""),
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text("Company code copied!")),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ],
-
-          const Divider(height: 32),
-
-          Row(
-            children: [
-              const Icon(Icons.card_membership, color: Colors.orange),
-              const SizedBox(width: 12),
-
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Current Plan",
-                      style: GoogleFonts.roboto(
-                        fontSize: 12,
-                        color: Colors.grey,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    sub.isLoading
-                        ? const SizedBox(
-                          height: 14,
-                          width: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                        : Text(
-                          sub.currentPlanDetails['name'] ?? "Free",
-                          style: GoogleFonts.roboto(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                          ),
-                        ),
-                  ],
-                ),
-              ),
-
-              if (user['role'] == 'admin' || user['role'] == 'super_admin')
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    OutlinedButton(
-                      onPressed:
-                          () => _showSubscriptionDialog(
-                            context,
-                            sub.currentSubscription['plan'],
-                            businessId,
-                          ),
-                      child: Text("Upgrade", style: GoogleFonts.roboto()),
-                    ),
-                    if ((sub.currentPlanDetails['price'] ?? 0) > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4.0),
-                        child: InkWell(
-                          onTap:
-                              () => _confirmCancellation(
-                                context,
-                                sub,
-                                businessId,
-                              ),
-                          child: Text(
-                            "Cancel Subscription",
-                            style: GoogleFonts.roboto(
-                              color: Colors.red,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmCancellation(
-    BuildContext context,
-    SubscriptionProvider sub,
-    String businessId,
-  ) {
-    showDialog(
-      context: context,
-      builder:
-          (_) => AlertDialog(
-            title: const Text("Cancel Subscription?"),
-            content: const Text(
-              "Are you sure you want to cancel? You will lose access to premium features at the end of your billing period.",
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text("Keep Subscription"),
-              ),
-              TextButton(
-                onPressed: () async {
-                  Navigator.pop(context); // Close dialog
-                  try {
-                    // businessId is passed from _businessCard -> _confirmCancellation
-                    await sub.cancelSubscription(businessId);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text("Subscription cancellation requested."),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text("Failed to cancel: $e")),
-                      );
-                    }
-                  }
-                },
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                child: const Text("Cancel Now"),
-              ),
-            ],
-          ),
-    );
-  }
-
-  // ------------------------------------------------------------
-  Widget _infoRow(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, color: MyColors.darkShade),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: GoogleFonts.roboto(fontSize: 12, color: Colors.grey),
-            ),
-            Text(
-              value,
-              style: GoogleFonts.roboto(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: MyColors.darkShade,
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          user['name'] ?? "User",
+          style: GoogleFonts.outfit(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+            color: MyColors.darkShade,
+          ),
+        ),
+        Text(
+          user['email'] ?? "",
+          style: GoogleFonts.outfit(fontSize: 16, color: Colors.grey),
         ),
       ],
     );
   }
 
   // ------------------------------------------------------------
-  Widget _logoutButton(AuthProvider auth) {
-    return SizedBox(
+  // BUSINESS + SUBSCRIPTION CARD
+  // ------------------------------------------------------------
+  Widget _businessCard(Map<String, dynamic>? user) {
+    if (user == null) return const SizedBox.shrink();
+
+    final List organizations = (user['organizations'] as List?) ?? [];
+    final currentBusinessId = user['businessId'];
+
+    return Container(
       width: double.infinity,
-      child: ElevatedButton.icon(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.red.shade50,
-          foregroundColor: Colors.red,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.only(bottom: 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            offset: const Offset(0, 4),
+            blurRadius: 16,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "My Organizations",
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: MyColors.darkShade,
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  context.push('/create-organization');
+                },
+                icon: const Icon(Icons.add_circle, color: MyColors.primary),
+                tooltip: "Create Organization",
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          if (organizations.isEmpty)
+            const Text("No organizations found. Create or join one."),
+
+          ...organizations.map((org) {
+            final isSelected = org['id'] == currentBusinessId;
+            return ListTile(
+              leading: Icon(
+                Icons.business,
+                color: isSelected ? MyColors.primary : Colors.grey,
+              ),
+              title: Text(
+                org['name'] ?? "Unknown",
+                style: GoogleFonts.outfit(fontWeight: FontWeight.w500),
+              ),
+              subtitle: Text(org['role'] ?? "Member"),
+              trailing:
+                  isSelected
+                      ? const Icon(Icons.check_circle, color: Colors.green)
+                      : ElevatedButton(
+                        onPressed: () async {
+                          final auth = Provider.of<AuthProvider>(
+                            context,
+                            listen: false,
+                          );
+                          await auth.switchOrganization(org['id']);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        child: const Text("Switch"),
+                      ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        title,
+        style: GoogleFonts.outfit(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: MyColors.darkShade,
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsTile({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: MyColors.primary.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: MyColors.primary, size: 20),
+        ),
+        title: Text(
+          title,
+          style: GoogleFonts.outfit(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: MyColors.darkShade,
           ),
         ),
-        onPressed: auth.logout,
-        icon: const Icon(Icons.logout),
-        label: Text(
-          "Log Out",
-          style: GoogleFonts.roboto(fontWeight: FontWeight.bold),
+        trailing: const Icon(
+          Icons.arrow_forward_ios,
+          size: 16,
+          color: Colors.grey,
         ),
+        onTap: onTap,
       ),
     );
   }
 
-  // ------------------------------------------------------------
-  // DELETE ACCOUNT BUTTON
-  // ------------------------------------------------------------
-  Widget _deleteAccountButton(AuthProvider auth) {
-    return SizedBox(
-      width: double.infinity,
-      child: TextButton.icon(
-        style: TextButton.styleFrom(
-          foregroundColor: Colors.red.shade400,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-        ),
-        onPressed: () => _confirmDeleteAccount(auth),
-        icon: const Icon(Icons.delete_forever, size: 20),
-        label: Text("Delete Account", style: GoogleFonts.roboto(fontSize: 14)),
-      ),
-    );
-  }
-
-  void _confirmDeleteAccount(AuthProvider auth) {
+  void _showDeleteAccountDialog(BuildContext context, AuthProvider auth) {
     final passwordController = TextEditingController();
-    bool isDeleting = false;
 
+    // ... implementation logic ...
     showDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Text("Delete Account"),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "This action is permanent and cannot be undone. "
-                    "All your data will be deleted.",
-                    style: TextStyle(color: Colors.red),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text("Enter your password to confirm:"),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: "Password",
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isDeleting ? null : () => Navigator.pop(ctx),
-                  child: const Text("Cancel"),
+      builder:
+          (context) => AlertDialog(
+            title: const Text("Delete Account"),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  "This action is irreversible. All your data will be permanently deleted.",
                 ),
-                TextButton(
-                  onPressed:
-                      isDeleting
-                          ? null
-                          : () async {
-                            if (passwordController.text.trim().isEmpty) return;
-
-                            setDialogState(() => isDeleting = true);
-
-                            final error = await auth.deleteAccount(
-                              passwordController.text.trim(),
-                            );
-
-                            if (!context.mounted) return;
-
-                            if (error != null) {
-                              setDialogState(() => isDeleting = false);
-                              ScaffoldMessenger.of(
-                                context,
-                              ).showSnackBar(SnackBar(content: Text(error)));
-                            } else {
-                              Navigator.pop(ctx);
-                              context.go("/login");
-                            }
-                          },
-                  style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  child:
-                      isDeleting
-                          ? const SizedBox(
-                            height: 16,
-                            width: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Text("Delete Permanently"),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: "Confirm Password",
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ],
-            );
-          },
-        );
-      },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => context.pop(),
+                child: const Text("Cancel"),
+              ),
+              TextButton(
+                onPressed: () async {
+                  if (passwordController.text.isEmpty) return;
+                  final err = await auth.deleteAccount(passwordController.text);
+                  if (context.mounted) {
+                    if (err != null) {
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text(err)));
+                    } else {
+                      context.go('/login');
+                    }
+                  }
+                },
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                child: const Text("Delete Permanently"),
+              ),
+            ],
+          ),
     );
   }
 }

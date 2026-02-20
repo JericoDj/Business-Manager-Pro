@@ -1,8 +1,8 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../providers/client_provider.dart';
 import '../../../utils/my_colors.dart' show MyColors;
 
@@ -65,27 +65,51 @@ class _CreateClientScreenState extends State<CreateClientScreen> {
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: MyColors.darkShade,
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 40),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 14,
+                        horizontal: 40,
+                      ),
                     ),
                     onPressed: () async {
                       if (!_formKey.currentState!.validate()) return;
 
+                      final auth = context.read<AuthProvider>();
+                      final businessId = auth.currentUserProfile?['businessId'];
+
+                      if (businessId == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text("No business selected."),
+                          ),
+                        );
+                        return;
+                      }
+
                       final error = await provider.addClient(
-                        name: name.text,
-                        address: address.text,
-                        contact: contact.text,
-                        email: email.text,
-                        age: age.text.isEmpty ? 0 : int.parse(age.text),
-                        notes: notes.text.isEmpty ? null : notes.text,
+                        businessId: businessId,
+                        name: name.text.trim(),
+                        contact: contact.text.trim(),
+                        email: email.text.trim(),
+                        address: address.text.trim(),
+                        age: int.tryParse(age.text.trim()),
+                        notes: notes.text.trim(),
                       );
 
                       if (error == null) Navigator.pop(context);
                     },
-                    child: provider.isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text(
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold , color: Colors.white),
-                        "Save Client"),
+                    child:
+                        provider.isLoading
+                            ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                            : const Text(
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                              "Save Client",
+                            ),
                   ),
                 ],
               ),
@@ -107,8 +131,12 @@ class _CreateClientScreenState extends State<CreateClientScreen> {
     );
   }
 
-  Widget _input(String label, TextEditingController controller,
-      {TextInputType keyboard = TextInputType.text, int maxLines = 1}) {
+  Widget _input(
+    String label,
+    TextEditingController controller, {
+    TextInputType keyboard = TextInputType.text,
+    int maxLines = 1,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: TextFormField(

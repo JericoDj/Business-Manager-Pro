@@ -1,7 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:get_storage/get_storage.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../controllers/subscription_controller.dart';
+import '../services/iap_service.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
+import 'dart:io' show Platform;
 
 class SubscriptionProvider extends ChangeNotifier {
   final SubscriptionController _controller = SubscriptionController();
@@ -22,6 +25,43 @@ class SubscriptionProvider extends ChangeNotifier {
 
   SubscriptionProvider() {
     _loadFromStorage();
+    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+      _initIAP();
+    }
+  }
+
+  void _initIAP() {
+    final iap = IAPService();
+    iap.init().then((_) {
+      iap.addCustomerInfoUpdateListener((info) {
+        _handleCustomerInfoUpdate(info);
+      });
+    });
+  }
+
+  void _handleCustomerInfoUpdate(CustomerInfo info) {
+    String? newPlan;
+    if (info.entitlements.active.containsKey('enterprise')) {
+      newPlan = 'enterprise';
+    } else if (info.entitlements.active.containsKey('pro')) {
+      newPlan = 'pro';
+    } else if (info.entitlements.active.containsKey('plus')) {
+      newPlan = 'plus';
+    }
+
+    if (newPlan != null && newPlan != _currentSubscription['plan']) {
+      // Update local state to reflect IAP
+      _currentSubscription = {
+        'plan': newPlan,
+        'status': 'active',
+        'source': 'iap',
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+      _storage.write('company_subscription', _currentSubscription);
+      notifyListeners();
+
+      // TODO: Sync with backend if needed, ensuring businessId is available
+    }
   }
 
   // Allow provisional plan to override actual plan temporarily

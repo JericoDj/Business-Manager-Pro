@@ -77,7 +77,7 @@ app.post("/create-checkout", async (req, res) => {
 
     const checkout = await polar.checkouts.create({
       product_id: productId,
-      success_url: "https://api-75l7ugvwya-uc.a.run.app/payment-success",
+      success_url: "https://api-75l7ugvwya-uc.a .run.app/payment-success",
       metadata: {
         transactionId,
         businessId,

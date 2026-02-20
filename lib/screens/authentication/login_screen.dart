@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:provider/provider.dart';
@@ -152,34 +151,35 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 // ------------------ LOGIN BUTTON ------------------
                 GestureDetector(
-                  onTap: loading
-                      ? null
-                      : () async {
-                    setState(() => loading = true);
+                  onTap:
+                      loading
+                          ? null
+                          : () async {
+                            setState(() => loading = true);
 
-                    final error = await auth.login(
-                      email.text.trim(),
-                      password.text.trim(),
-                    );
+                            final error = await auth.login(
+                              email.text.trim(),
+                              password.text.trim(),
+                            );
 
-                    if (!mounted) return;
-                    setState(() => loading = false);
+                            if (!mounted) return;
+                            setState(() => loading = false);
 
-                    if (error != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(error)),
-                      );
-                      return;
-                    }
+                            if (error != null) {
+                              ScaffoldMessenger.of(
+                                context,
+                              ).showSnackBar(SnackBar(content: Text(error)));
+                              return;
+                            }
 
-                    final profile = GetStorage().read("profile");
-                    if (profile["role"] == "admin" ||
-                        profile["role"] == "super_admin") {
-                      context.go("/admin");
-                    } else {
-                      context.go("/");
-                    }
-                  },
+                            final profile = GetStorage().read("profile");
+                            if (profile["role"] == "admin" ||
+                                profile["role"] == "super_admin") {
+                              context.go("/admin");
+                            } else {
+                              context.go("/");
+                            }
+                          },
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -188,15 +188,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     alignment: Alignment.center,
-                    child: loading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : Text(
-                      "Login",
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(color: Colors.white),
-                    ),
+                    child:
+                        loading
+                            ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                            : Text(
+                              "Login",
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(color: Colors.white),
+                            ),
                   ),
                 ),
 
@@ -225,29 +226,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
 
                 const SizedBox(height: 10),
-
-                // ------------------ REGISTER BUSINESS ------------------
-                GestureDetector(
-                  onTap: () => context.go("/register-business"),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    decoration: BoxDecoration(
-                      color: MyColors.lightShade,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      "Register as Business",
-                      style: TextStyle(
-                        color: MyColors.darkShade,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
-                ),
-
               ],
             ),
           ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import '../../../providers/auth_provider.dart';
 import '../../../models/company_document_model.dart';
 import '../../../services/company_document_service.dart';
 import '../../../utils/my_colors.dart';
@@ -7,11 +9,30 @@ import 'add_company_document_dialog.dart';
 import 'view_company_document_dialog.dart';
 
 class CompanyDocumentsScreen extends StatelessWidget {
-  const CompanyDocumentsScreen({Key? key}) : super(key: key);
+  const CompanyDocumentsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final CompanyDocumentService _service = CompanyDocumentService();
+    final CompanyDocumentService service = CompanyDocumentService();
+    final auth = context.watch<AuthProvider>();
+    final businessId = auth.currentUserProfile?['businessId'];
+
+    if (businessId == null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(
+            'Company Documents',
+            style: GoogleFonts.roboto(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          backgroundColor: MyColors.primary,
+          iconTheme: const IconThemeData(color: Colors.white),
+        ),
+        body: const Center(child: Text("No business selected")),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -26,7 +47,7 @@ class CompanyDocumentsScreen extends StatelessWidget {
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: StreamBuilder<List<CompanyDocumentModel>>(
-        stream: _service.getDocuments(),
+        stream: service.getDocuments(businessId),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -88,7 +109,8 @@ class CompanyDocumentsScreen extends StatelessWidget {
         onPressed: () {
           showDialog(
             context: context,
-            builder: (context) => const AddCompanyDocumentDialog(),
+            builder:
+                (context) => AddCompanyDocumentDialog(businessId: businessId),
           );
         },
         backgroundColor: MyColors.primary,

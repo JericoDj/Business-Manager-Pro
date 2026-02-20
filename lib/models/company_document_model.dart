@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class CompanyDocumentModel {
   final String id;
+  final String businessId;
   final String title;
   final String status;
   final DateTime? expiryDate;
@@ -11,6 +12,7 @@ class CompanyDocumentModel {
 
   CompanyDocumentModel({
     required this.id,
+    required this.businessId,
     required this.title,
     required this.status,
     this.expiryDate,
@@ -22,6 +24,7 @@ class CompanyDocumentModel {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
+      'businessId': businessId,
       'title': title,
       'status': status,
       'expiryDate': expiryDate?.millisecondsSinceEpoch,
@@ -34,6 +37,7 @@ class CompanyDocumentModel {
   factory CompanyDocumentModel.fromMap(Map<String, dynamic> map) {
     return CompanyDocumentModel(
       id: map['id'] ?? '',
+      businessId: map['businessId'] ?? '',
       title: map['title'] ?? '',
       status: map['status'] ?? '',
       expiryDate:
@@ -53,6 +57,7 @@ class CompanyDocumentModel {
     final map = doc.data() as Map<String, dynamic>;
     return CompanyDocumentModel(
       id: doc.id,
+      businessId: map['businessId'] ?? '',
       title: map['title'] ?? '',
       status: map['status'] ?? '',
       expiryDate:

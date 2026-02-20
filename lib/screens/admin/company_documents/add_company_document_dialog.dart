@@ -6,7 +6,8 @@ import '../../../services/company_document_service.dart';
 import '../../../utils/my_colors.dart';
 
 class AddCompanyDocumentDialog extends StatefulWidget {
-  const AddCompanyDocumentDialog({Key? key}) : super(key: key);
+  final String businessId;
+  const AddCompanyDocumentDialog({super.key, required this.businessId});
 
   @override
   State<AddCompanyDocumentDialog> createState() =>
@@ -59,6 +60,7 @@ class _AddCompanyDocumentDialogState extends State<AddCompanyDocumentDialog> {
 
       try {
         await _service.uploadDocument(
+          businessId: widget.businessId,
           file: _selectedFile!,
           title: _titleController.text,
           status: _status,
@@ -113,7 +115,7 @@ class _AddCompanyDocumentDialogState extends State<AddCompanyDocumentDialog> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: _status,
+                initialValue: _status,
                 decoration: const InputDecoration(labelText: 'Status'),
                 items:
                     _statusOptions.map((String status) {

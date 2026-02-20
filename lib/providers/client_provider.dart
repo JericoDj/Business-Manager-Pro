@@ -7,20 +7,23 @@ class ClientProvider extends ChangeNotifier {
   List<Map<String, dynamic>> clients = [];
   bool isLoading = false;
 
-  Future<void> fetchClients() async {
+  Future<void> fetchClients(String businessId) async {
     isLoading = true;
     notifyListeners();
 
-    final snap = await _firestore
-        .collection("clients")
-        .orderBy("createdAt", descending: true)
-        .get();
+    final snap =
+        await _firestore
+            .collection("clients")
+            .where('businessId', isEqualTo: businessId)
+            .orderBy("createdAt", descending: true)
+            .get();
 
-    clients = snap.docs.map((d) {
-      final data = d.data();
-      data["id"] = d.id;
-      return data;
-    }).toList();
+    clients =
+        snap.docs.map((d) {
+          final data = d.data();
+          data["id"] = d.id;
+          return data;
+        }).toList();
 
     isLoading = false;
     notifyListeners();
@@ -30,6 +33,7 @@ class ClientProvider extends ChangeNotifier {
   // CREATE CLIENT
   // -----------------------------
   Future<String?> addClient({
+    required String businessId,
     required String name,
     String? address,
     String? contact,
@@ -39,6 +43,7 @@ class ClientProvider extends ChangeNotifier {
   }) async {
     try {
       final docData = {
+        "businessId": businessId,
         "name": name,
         "address": address,
         "contact": contact,
@@ -52,7 +57,7 @@ class ClientProvider extends ChangeNotifier {
       docData.removeWhere((key, value) => value == null);
 
       await _firestore.collection("clients").add(docData);
-      await fetchClients();
+      await fetchClients(businessId);
 
       return null;
     } catch (e) {
@@ -64,14 +69,15 @@ class ClientProvider extends ChangeNotifier {
   // UPDATE CLIENT
   // -----------------------------
   Future<String?> updateClient(
-      String id, {
-        required String name,
-        String? address,
-        String? contact,
-        String? email,
-        int? age,
-        String? notes,
-      }) async {
+    String id, {
+    required String businessId,
+    required String name,
+    String? address,
+    String? contact,
+    String? email,
+    int? age,
+    String? notes,
+  }) async {
     try {
       final updatedData = {
         "name": name,
@@ -85,7 +91,7 @@ class ClientProvider extends ChangeNotifier {
       updatedData.removeWhere((key, value) => value == null);
 
       await _firestore.collection("clients").doc(id).update(updatedData);
-      await fetchClients();
+      await fetchClients(businessId);
 
       return null;
     } catch (e) {
@@ -96,8 +102,8 @@ class ClientProvider extends ChangeNotifier {
   // -----------------------------
   // DELETE CLIENT
   // -----------------------------
-  Future<void> deleteClient(String id) async {
+  Future<void> deleteClient(String id, String businessId) async {
     await _firestore.collection("clients").doc(id).delete();
-    await fetchClients();
+    await fetchClients(businessId);
   }
 }

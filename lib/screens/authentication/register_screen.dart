@@ -5,6 +5,7 @@ import '../../providers/auth_provider.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../utils/my_colors.dart';
+import 'package:get_storage/get_storage.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -60,7 +61,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   onTap: () => context.go("/login"),
                   child: Hero(
                     tag: "app_logo",
-                    child: Container(
+                    child: SizedBox(
                       height: MediaQuery.of(context).size.height * 0.18,
                       child: Image.asset(
                         "assets/icons/app_logo_nobackground-min.png",
@@ -112,32 +113,41 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 _inputField("Full Name", name),
                 _inputField("Phone Number", phone),
                 _inputField("Email Address", email),
-                // _inputField("Home Address (US Format)", homeAddress),
-                _inputField("Company Code", companyCode),
 
-                const SizedBox(height: 10),
+                _inputField("Home Address", homeAddress),
 
-                DropdownButtonFormField(
-                  value: selectedRole,
-                  decoration: InputDecoration(
-                    labelText: "Role",
-                    labelStyle: GoogleFonts.roboto(),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                // ROLE DROPDOWN
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: DropdownButtonFormField<String>(
+                    value: selectedRole,
+                    decoration: InputDecoration(
+                      labelText: "Role",
+                      labelStyle: GoogleFonts.roboto(),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 14,
+                      ),
                     ),
+                    items:
+                        roles.map((role) {
+                          return DropdownMenuItem(
+                            value: role,
+                            child: Text(
+                              role.toUpperCase().replaceAll("_", " "),
+                              style: GoogleFonts.roboto(),
+                            ),
+                          );
+                        }).toList(),
+                    onChanged: (val) => setState(() => selectedRole = val!),
                   ),
-                  items:
-                      roles.map((role) {
-                        return DropdownMenuItem(
-                          value: role,
-                          child: Text(
-                            role.toUpperCase(),
-                            style: GoogleFonts.roboto(),
-                          ),
-                        );
-                      }).toList(),
-                  onChanged: (val) => setState(() => selectedRole = val!),
                 ),
+
+                if (selectedRole != 'super_admin')
+                  _inputField("Company Code (Optional)", companyCode),
 
                 const SizedBox(height: 10),
 
@@ -185,7 +195,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               homeAddress: homeAddress.text.trim(),
                               password: password.text.trim(),
                               role: selectedRole,
-                              companyCode: companyCode.text.trim(),
+                              companyCode:
+                                  (selectedRole == 'super_admin' ||
+                                          companyCode.text.trim().isEmpty)
+                                      ? null
+                                      : companyCode.text.trim(),
                             );
 
                             if (!mounted) return;
@@ -198,7 +212,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               return;
                             }
 
-                            context.go("/");
+                            // Check role for redirection
+                            if (!mounted) return;
+                            final profile = GetStorage().read("profile");
+                            if (profile != null &&
+                                (profile["role"] == "admin" ||
+                                    profile["role"] == "super_admin")) {
+                              context.go("/admin");
+                            } else {
+                              context.go("/");
+                            }
                           },
                   child: Container(
                     width: double.infinity,

@@ -68,7 +68,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 // LOGO
                 Hero(
                   tag: "app_logo",
-                  child: Container(
+                  child: SizedBox(
                     height: MediaQuery.of(context).size.height * 0.15,
                     child: Image.asset("assets/icons/app_logo_nobackground-min.png"),
                   ),

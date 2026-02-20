@@ -7,8 +7,7 @@ import '../../../services/company_document_service.dart';
 class ViewCompanyDocumentDialog extends StatelessWidget {
   final CompanyDocumentModel document;
 
-  const ViewCompanyDocumentDialog({Key? key, required this.document})
-    : super(key: key);
+  const ViewCompanyDocumentDialog({super.key, required this.document});
 
   Future<void> _launchUrl(String url) async {
     if (!await launchUrl(Uri.parse(url))) {

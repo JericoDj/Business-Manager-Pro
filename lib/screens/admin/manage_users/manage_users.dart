@@ -140,99 +140,118 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
   // -------------------------------------------------------------
   // ADD USER POPUP DIALOG (STYLED)
   // -------------------------------------------------------------
+  // -------------------------------------------------------------
+  // ADD USER POPUP DIALOG (STYLED)
+  // -------------------------------------------------------------
   void _showAddUserDialog(BuildContext context) {
     final name = TextEditingController();
     final phone = TextEditingController();
     final email = TextEditingController();
     final address = TextEditingController();
     final birth = TextEditingController();
+    String selectedRole = 'user';
+    final List<String> roles = ['user', 'admin'];
 
     final provider = Provider.of<ManageUserProvider>(context, listen: false);
 
     showDialog(
       context: context,
       builder:
-          (_) => AlertDialog(
-            backgroundColor: MyColors.lightShade,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+          (_) => StatefulBuilder(
+            builder: (context, setState) {
+              return AlertDialog(
+                backgroundColor: MyColors.lightShade,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
 
-            title: Text(
-              "Add User",
-              style: GoogleFonts.roboto(
-                fontWeight: FontWeight.bold,
-                color: MyColors.darkShade,
-              ),
-            ),
-
-            content: SingleChildScrollView(
-              child: Column(
-                children: [
-                  _dialogField("Full Name", name),
-                  _dialogField("Phone Number", phone),
-                  _dialogField("Email", email),
-                  _dialogField("Home Address", address),
-
-                  // TextField(
-                  //   controller: birth,
-                  //   readOnly: true,
-                  //   decoration: const InputDecoration(
-                  //     labelText: "Birth Date",
-                  //     border: OutlineInputBorder(),
-                  //   ),
-                  //   onTap: () async {
-                  //     final date = await showDatePicker(
-                  //       context: context,
-                  //       firstDate: DateTime(1950),
-                  //       lastDate: DateTime.now(),
-                  //       initialDate: DateTime(2000),
-                  //     );
-                  //     if (date != null) {
-                  //       birth.text = "${date.month}/${date.day}/${date.year}";
-                  //     }
-                  //   },
-                  // ),
-                ],
-              ),
-            ),
-
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text("Cancel", style: GoogleFonts.roboto()),
-              ),
-
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: MyColors.darkShade,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                title: Text(
+                  "Add User",
+                  style: GoogleFonts.roboto(
+                    fontWeight: FontWeight.bold,
+                    color: MyColors.darkShade,
                   ),
                 ),
-                onPressed: () async {
-                  final error = await provider.addUser(
-                    name: name.text.trim(),
-                    phone: phone.text.trim(),
-                    email: email.text.trim(),
-                    homeAddress: address.text.trim(),
-                    birthDate: birth.text.trim(),
-                  );
 
-                  if (context.mounted) Navigator.pop(context);
+                content: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _dialogField("Full Name", name),
+                      _dialogField("Phone Number", phone),
+                      _dialogField("Email", email),
+                      _dialogField("Home Address", address),
 
-                  if (error != null && context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(error)));
-                  }
-                },
-                child: Text(
-                  "Save",
-                  style: GoogleFonts.roboto(color: Colors.white),
+                      // Role Dropdown
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DropdownButtonFormField<String>(
+                          value: selectedRole,
+                          decoration: InputDecoration(
+                            labelText: "Role",
+                            labelStyle: GoogleFonts.roboto(),
+                            border: const OutlineInputBorder(),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 14,
+                            ),
+                          ),
+                          items:
+                              roles.map((role) {
+                                return DropdownMenuItem(
+                                  value: role,
+                                  child: Text(
+                                    role.toUpperCase(),
+                                    style: GoogleFonts.roboto(),
+                                  ),
+                                );
+                              }).toList(),
+                          onChanged:
+                              (val) => setState(() => selectedRole = val!),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text("Cancel", style: GoogleFonts.roboto()),
+                  ),
+
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: MyColors.darkShade,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final error = await provider.addUser(
+                        name: name.text.trim(),
+                        phone: phone.text.trim(),
+                        email: email.text.trim(),
+                        homeAddress: address.text.trim(),
+                        birthDate: birth.text.trim(),
+                        role: selectedRole,
+                      );
+
+                      if (context.mounted) Navigator.pop(context);
+
+                      if (error != null && context.mounted) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(error)));
+                      }
+                    },
+                    child: Text(
+                      "Save",
+                      style: GoogleFonts.roboto(color: Colors.white),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
     );
   }
@@ -254,7 +273,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
   Widget _buildUserList(ManageUserProvider provider) {
     return Center(
-      child: Container(
+      child: SizedBox(
         width: MediaQuery.of(context).size.width * (kIsWeb ? 0.50 : 0.90),
         child: ListView.builder(
           itemCount: filteredUsers.length,

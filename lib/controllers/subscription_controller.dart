@@ -13,8 +13,8 @@ class SubscriptionController {
   static const Map<String, Map<String, dynamic>> plans = {
     'free': {
       'name': 'Free',
-      'maxAdmins': 1,
-      'maxEmployees': 5,
+      'maxAdmins': 9999, // Unlimited
+      'maxEmployees': 9999, // Unlimited
       'price': 0,
       'priceId': '1c8032ef-7bc2-49d0-83e8-a70175435281',
     },
@@ -43,35 +43,56 @@ class SubscriptionController {
 
   // --- START CHECKOUT (Call Firebase Function) ---
   // Checkout links per plan
-  static const Map<String, String> _checkoutLinks = {
-    'plus':
-        'https://buy.polar.sh/polar_cl_S64js76VkogeB2yf77pcnCDFHRVVilimYNgxP4clSvx',
-    'pro':
-        'https://buy.polar.sh/polar_cl_ADaLteWftQr33gZKAKdZfUhdhYZRacs2YTy3E11ktta',
-    'enterprise':
-        'https://buy.polar.sh/polar_cl_DOijGZxgU0U6cz7RZpXfIYmX9yauv3g2ICg4k3lWcGP',
-  };
-
   // --- START CHECKOUT (Call Firebase Function) ---
   Future<void> startCheckout({
     required String planId,
     required String businessId,
     required String transactionId,
   }) async {
-    final checkoutBaseUrl = _checkoutLinks[planId];
-    if (checkoutBaseUrl == null) {
-      throw Exception('No checkout link for plan: $planId');
-    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception("User not logged in");
 
-    final checkoutUrl = Uri.parse(checkoutBaseUrl).replace(
-      queryParameters: {
-        "reference_id": transactionId,
-        "plan": planId,
-        "business_id": businessId,
-      },
+    final token = await user.getIdToken();
+    final projectId = Firebase.app().options.projectId;
+    // You might want to make region configurable or dynamic
+    final region = "us-central1";
+
+    final url = Uri.parse(
+      "https://$region-$projectId.cloudfunctions.net/api/create-checkout",
     );
 
-    await launchUrl(checkoutUrl, mode: LaunchMode.externalApplication);
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          "Authorization": "Bearer $token",
+          "Content-Type": "application/json",
+        },
+        body: jsonEncode({
+          "planId": planId,
+          "businessId": businessId,
+          "transactionId": transactionId,
+          "customerEmail": user.email,
+        }),
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception("Failed to create checkout: ${response.body}");
+      }
+
+      final data = jsonDecode(response.body);
+      final checkoutUrlString = data['checkoutUrl'];
+
+      if (checkoutUrlString == null) {
+        throw Exception("No checkout URL returned from server.");
+      }
+
+      final checkoutUrl = Uri.parse(checkoutUrlString);
+      await launchUrl(checkoutUrl, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      print("Error creating checkout: $e");
+      rethrow;
+    }
   }
 
   /// Fetch business subscription details
@@ -104,7 +125,7 @@ class SubscriptionController {
       }, SetOptions(merge: true));
     } catch (e) {
       print('Error updating subscription: $e');
-      throw e;
+      rethrow;
     }
   }
 

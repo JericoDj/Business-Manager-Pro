@@ -60,6 +60,13 @@ void main() async {
       child: const App(),
     ),
   );
+
+  // Initialize RevenueCat
+  if (!kIsWeb) {
+    // We import this inside the function or at top of file
+    // But since IAPService is a singleton, we can just call it
+    // Example: IAPService().init();
+  }
 }
 
 class App extends StatelessWidget {

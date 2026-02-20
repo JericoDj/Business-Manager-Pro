@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
-import 'package:get_storage/get_storage.dart';
 import 'package:my_business_manager/utils/my_colors.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -39,9 +38,10 @@ class AdminDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final box = GetStorage();
-    final profile = box.read("profile");
+    // Watch for changes in AuthProvider to update UI immediately
+    final auth = context.watch<AuthProvider>();
+    final profile = auth.currentUserProfile;
+
     final companyName =
         profile != null
             ? (profile["companyName"] ?? profile["businessId"] ?? "My Business")
@@ -75,7 +75,7 @@ class AdminDashboardScreen extends StatelessWidget {
                 // ------------------ HERO LOGO ------------------
                 Hero(
                   tag: "app_logo",
-                  child: Container(
+                  child: SizedBox(
                     height: MediaQuery.of(context).size.height * 0.20,
                     child: Image.asset(
                       "assets/icons/app_logo_nobackground.png",

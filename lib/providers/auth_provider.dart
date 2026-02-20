@@ -195,14 +195,11 @@ class AuthProvider extends ChangeNotifier {
       };
 
       await _firestore.collection("users").doc(user.uid).set(profile);
-      print("heres the profile");
-      print(profile);
-      print("heres the profile");
+
       // Save to local storage
       await loadUserProfile(user.uid);
 
       notifyListeners();
-      print(currentUser);
 
       // 5️⃣ Create the business
       await _firestore.collection("businesses").add({
@@ -231,47 +228,78 @@ class AuthProvider extends ChangeNotifier {
     required String homeAddress,
     required String password,
     required String role,
-    required String companyCode,
+    String? companyCode,
   }) async {
     try {
       // ----------------------------------------------------
-      // 1️⃣ CHECK IF COMPANY EXISTS
+      // 1️⃣ IF COMPANY CODE PROVIDED, CHECK IF COMPANY EXISTS
       // ----------------------------------------------------
-      final companySnap =
-          await _firestore
-              .collection("businesses")
-              .where("companyCode", isEqualTo: companyCode)
-              .limit(1)
-              .get();
+      if (companyCode != null && companyCode.isNotEmpty) {
+        final companySnap =
+            await _firestore
+                .collection("businesses")
+                .where("companyCode", isEqualTo: companyCode)
+                .limit(1)
+                .get();
 
-      if (companySnap.docs.isEmpty) {
-        return "Invalid company code.";
+        if (companySnap.docs.isEmpty) {
+          return "Invalid company code.";
+        }
+
+        // Check if user is pre-registered (employee invitation) logic here...
+        // For simplicity in this new flow, we might just allow direct join or strict check.
+        // Keeping strict check for now as per previous logic:
+        final existingUserSnap =
+            await _firestore
+                .collection("users")
+                .where("businessId", isEqualTo: companyCode)
+                .where("name", isEqualTo: name)
+                .where("email", isEqualTo: email)
+                .limit(1)
+                .get();
+
+        if (existingUserSnap.docs.isNotEmpty) {
+          // User exists as employee placeholder, upgrade them
+          final userDocRef = existingUserSnap.docs.first.reference;
+          final user = await _repo.register(email, password);
+          if (user == null) return "Registration failed.";
+
+          currentUser = user;
+          _storage.write("uid", user.uid);
+
+          await userDocRef.set({
+            "uid": user.uid,
+            "name": name,
+            "phone": phone,
+            "email": email,
+            "homeAddress": homeAddress,
+            "role": role,
+            "businessId": companyCode,
+            "createdAt": FieldValue.serverTimestamp(),
+            "organizations": FieldValue.arrayUnion([
+              {
+                "id": companyCode,
+                "name":
+                    companySnap.docs.first.data()['companyName'] ?? companyCode,
+                "role": role,
+              },
+            ]),
+          }, SetOptions(merge: true));
+
+          await loadUserProfile(user.uid);
+          notifyListeners();
+          return null;
+        } else {
+          // New user trying to join business?
+          // If strict mode, return "Not registered".
+          // If loose mode (new request), allow.
+          // Let's stick to previous strict logic:
+          return "You are not listed as an employee for this company code. Contract your admin.";
+        }
       }
 
-      final companyId = companySnap.docs.first.id;
-
       // ----------------------------------------------------
-      // 2️⃣ CHECK IF USER EXISTS UNDER THIS COMPANY
-      // ----------------------------------------------------
-      final existingUserSnap =
-          await _firestore
-              .collection("users")
-              .where("businessId", isEqualTo: companyCode)
-              .where("name", isEqualTo: name)
-              .where("email", isEqualTo: email)
-              .limit(1)
-              .get();
-
-      if (existingUserSnap.docs.isEmpty) {
-        // ❌ DO NOT ALLOW REGISTRATION
-        return "You are not registered under this company. Contact your admin.";
-      }
-
-      // ✔ User exists, upgrade their record
-      final userDocRef = existingUserSnap.docs.first.reference;
-
-      // ----------------------------------------------------
-      // 3️⃣ REGISTER USER WITH FIREBASE AUTH
+      // 2️⃣ REGISTER NEW USER (NO BUSINESS YET)
       // ----------------------------------------------------
       final user = await _repo.register(email, password);
       if (user == null) return "Registration failed.";
@@ -279,9 +307,6 @@ class AuthProvider extends ChangeNotifier {
       currentUser = user;
       _storage.write("uid", user.uid);
 
-      // ----------------------------------------------------
-      // 4️⃣ UPDATE EXISTING USER DOCUMENT
-      // ----------------------------------------------------
       final profileData = {
         "uid": user.uid,
         "name": name,
@@ -289,28 +314,103 @@ class AuthProvider extends ChangeNotifier {
         "email": email,
         "homeAddress": homeAddress,
         "role": role,
-        "businessId": companyCode,
+        "businessId": null, // No active business
         "createdAt": FieldValue.serverTimestamp(),
+        "organizations": [], // Empty list
       };
 
-      await userDocRef.set(profileData, SetOptions(merge: true));
-
-      // ----------------------------------------------------
-      // 5️⃣ SAVE PROFILE LOCALLY
-      // ----------------------------------------------------
-      final savedDoc = await userDocRef.get();
-      final savedData = Map<String, dynamic>.from(savedDoc.data()!);
-
-      final safeData = _sanitizeForStorage(savedData);
-
-      currentUserProfile = safeData;
-      _storage.write("profile", safeData);
-
+      await _firestore.collection("users").doc(user.uid).set(profileData);
+      await loadUserProfile(user.uid);
       notifyListeners();
+
       return null;
     } catch (e) {
       return e.toString();
     }
+  }
+
+  // CREATE NEW ORGANIZATION (Within App)
+  Future<String?> createOrganization({
+    required String companyName,
+    required String businessEmail,
+    required String companyCode,
+    required String adminName,
+    required String adminPhone,
+    required String adminAddress,
+  }) async {
+    final user = currentUser;
+    if (user == null) return "User not logged in";
+
+    try {
+      // Check uniqueness
+      final existing =
+          await _firestore
+              .collection("businesses")
+              .where("companyCode", isEqualTo: companyCode)
+              .limit(1)
+              .get();
+      if (existing.docs.isNotEmpty) return "Company code already taken.";
+
+      // Create Business
+      await _firestore.collection("businesses").add({
+        "companyName": companyName,
+        "businessEmail": businessEmail,
+        "companyCode": companyCode,
+        "subscription": {
+          "plan": "free",
+          "status": "active",
+          "updatedAt": FieldValue.serverTimestamp(),
+        },
+        "createdAt": FieldValue.serverTimestamp(),
+        "createdBy": user.uid,
+      });
+
+      // Add to User's Organizations & Set as Active
+      final orgEntry = {
+        "id": companyCode,
+        "name": companyName,
+        "role": "super_admin",
+      };
+
+      await _firestore.collection("users").doc(user.uid).set({
+        "businessId": companyCode, // Set as active
+        "companyName": companyName,
+        "role": "super_admin",
+        "organizations": FieldValue.arrayUnion([orgEntry]),
+      }, SetOptions(merge: true));
+
+      // Refresh Profile
+      await loadUserProfile(user.uid);
+      notifyListeners();
+
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // SWITCH ORGANIZATION
+  Future<void> switchOrganization(String orgId) async {
+    final user = currentUser;
+    if (user == null) return;
+
+    // Get org details from local profile 'organizations' list or fetch
+    List orgs = (currentUserProfile?['organizations'] as List?) ?? [];
+    final targetOrg = orgs.firstWhere(
+      (o) => o['id'] == orgId,
+      orElse: () => null,
+    );
+
+    if (targetOrg == null) return;
+
+    await _firestore.collection("users").doc(user.uid).update({
+      "businessId": orgId,
+      "companyName": targetOrg['name'],
+      "role": targetOrg['role'],
+    });
+
+    await loadUserProfile(user.uid);
+    notifyListeners();
   }
 
   // UPLOAD PROFILE IMAGE
@@ -344,6 +444,103 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
       }
 
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // JOIN ORGANIZATION LOGIC
+  // ---------------------------------------------------------------------------
+
+  // Find Pending Invitations (users collection where email matches but uid is null)
+  Future<List<Map<String, dynamic>>> findPendingInvitations() async {
+    final user = currentUser;
+    if (user == null || user.email == null) return [];
+
+    try {
+      // Find all user records with my email but NO UID (created by admins)
+      final snap =
+          await _firestore
+              .collection("users")
+              .where("email", isEqualTo: user.email)
+              .where("uid", isNull: true)
+              .get();
+
+      List<Map<String, dynamic>> invitations = [];
+
+      for (var doc in snap.docs) {
+        final data = doc.data();
+        final businessId = data['businessId'];
+
+        if (businessId != null) {
+          String companyName = "Unknown Business";
+          try {
+            // Try to fetch business name
+            final bizSnap =
+                await _firestore.collection("businesses").doc(businessId).get();
+            if (bizSnap.exists) {
+              companyName = bizSnap.data()?['name'] ?? companyName;
+            }
+          } catch (_) {}
+
+          invitations.add({
+            "id": doc.id,
+            "businessId": businessId,
+            "companyName": companyName,
+            "role": data['role'] ?? 'user',
+            "name": data['name'],
+          });
+        }
+      }
+      return invitations;
+    } catch (e) {
+      print("Error finding invitations: $e");
+      return [];
+    }
+  }
+
+  // Join an Organization
+  Future<String?> joinOrganization({
+    required String pendingUserDocId,
+    required String businessId,
+    required String role,
+    required String companyName,
+  }) async {
+    final user = currentUser;
+    if (user == null) return "Not logged in";
+
+    try {
+      // 1. Update the pending user document with my UID
+      await _firestore.collection("users").doc(pendingUserDocId).update({
+        "uid": user.uid,
+        "email": user.email,
+        "photoURL": user.photoURL ?? "",
+      });
+
+      // 2. Add to my local 'organizations' list in my MAIN user profile
+      List currentOrgs = (currentUserProfile?['organizations'] as List?) ?? [];
+
+      final alreadyExists = currentOrgs.any((o) => o['id'] == businessId);
+
+      if (!alreadyExists) {
+        currentOrgs.add({"id": businessId, "name": companyName, "role": role});
+
+        await _firestore.collection("users").doc(user.uid).update({
+          "organizations": currentOrgs,
+        });
+
+        if (currentUserProfile != null) {
+          currentUserProfile!['organizations'] = currentOrgs;
+          _storage.write("profile", currentUserProfile);
+        }
+
+        // Switch to it immediately
+        await switchOrganization(businessId);
+      }
+
+      notifyListeners();
       return null;
     } catch (e) {
       return e.toString();
@@ -407,4 +604,60 @@ class AuthProvider extends ChangeNotifier {
   }
 
   bool get isLoggedIn => currentUser != null;
+
+  // UPDATE USER PROFILE
+  Future<String?> updateUserProfile({
+    required String name,
+    required String phone,
+  }) async {
+    try {
+      final uid = currentUser?.uid;
+      if (uid == null) return "User not logged in";
+
+      await _firestore.collection("users").doc(uid).update({
+        "name": name,
+        "phone": phone,
+      });
+
+      // Update local state
+      if (currentUserProfile != null) {
+        currentUserProfile!['name'] = name;
+        currentUserProfile!['phone'] = phone;
+        _storage.write("profile", currentUserProfile);
+        notifyListeners();
+      }
+
+      await loadUserProfile(uid);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // CHANGE PASSWORD
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return "User not logged in";
+
+      final email = user.email;
+      if (email == null) return "User email not found";
+
+      // Re-authenticate
+      final cred = EmailAuthProvider.credential(
+        email: email,
+        password: currentPassword,
+      );
+
+      await user.reauthenticateWithCredential(cred);
+      await user.updatePassword(newPassword);
+
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
 }
