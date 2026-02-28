@@ -7,9 +7,11 @@ class UserModel {
   final String email;
   final String homeAddress;
   final String? dateOfBirth;
-  final String role;         // admin | super_admin | user
-  final String companyId;    // the company this user belongs to
+  final String role; // admin | super_admin | user
+  final String companyId; // the company this user belongs to
   final DateTime createdAt;
+  final String?
+  fcmToken; // Firebase Cloud Messaging token for push notifications
 
   UserModel({
     required this.uid,
@@ -21,6 +23,7 @@ class UserModel {
     required this.role,
     required this.companyId,
     required this.createdAt,
+    this.fcmToken,
   });
 
   Map<String, dynamic> toMap() {
@@ -34,6 +37,7 @@ class UserModel {
       'role': role,
       'companyId': companyId,
       'createdAt': createdAt,
+      'fcmToken': fcmToken,
     };
   }
 
@@ -48,6 +52,7 @@ class UserModel {
       role: map['role'],
       companyId: map['companyId'],
       createdAt: (map['createdAt'] as Timestamp).toDate(),
+      fcmToken: map['fcmToken'],
     );
   }
 }

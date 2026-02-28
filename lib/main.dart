@@ -14,7 +14,6 @@ import 'package:provider/provider.dart';
 import 'router/app_router.dart';
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
-import 'providers/subscription_provider.dart';
 import 'providers/transaction_provider.dart';
 // import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get_storage/get_storage.dart';
@@ -54,19 +53,11 @@ void main() async {
         ChangeNotifierProvider(create: (_) => ClientProvider()),
 
         // ChangeNotifierProvider(create: (_) => NotesProvider()),
-        ChangeNotifierProvider(create: (_) => SubscriptionProvider()),
         ChangeNotifierProvider(create: (_) => TransactionProvider()),
       ],
       child: const App(),
     ),
   );
-
-  // Initialize RevenueCat
-  if (!kIsWeb) {
-    // We import this inside the function or at top of file
-    // But since IAPService is a singleton, we can just call it
-    // Example: IAPService().init();
-  }
 }
 
 class App extends StatelessWidget {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -25,6 +26,44 @@ class AuthProvider extends ChangeNotifier {
 
   AuthProvider() {
     _initialize();
+  }
+
+  // FCM TOKEN METHODS
+  Future<void> _saveFcmToken() async {
+    final user = currentUser;
+    if (user == null) return;
+    try {
+      String? token = await FirebaseMessaging.instance.getToken();
+
+      // Fallback for iOS simulator which might not generate a new token
+      if (token == null && currentUserProfile != null) {
+        token = currentUserProfile!['fcmToken'] as String?;
+      }
+
+      if (token != null) {
+        await _firestore.collection("users").doc(user.uid).update({
+          "fcmToken": token,
+        });
+        if (currentUserProfile != null) {
+          currentUserProfile!['fcmToken'] = token;
+          _storage.write("profile", currentUserProfile);
+        }
+      }
+    } catch (e) {
+      print("Error saving FCM token: $e");
+    }
+  }
+
+  Future<void> _removeFcmToken() async {
+    final user = currentUser;
+    if (user == null) return;
+    try {
+      await _firestore.collection("users").doc(user.uid).update({
+        "fcmToken": FieldValue.delete(),
+      });
+    } catch (e) {
+      print("Error removing FCM token: $e");
+    }
   }
 
   // --- SANITIZER: Remove Timestamp and replace with ISO string ---
@@ -74,6 +113,9 @@ class AuthProvider extends ChangeNotifier {
       } else {
         _storage.write("uid", user.uid);
         await loadUserProfile(user.uid);
+        if (currentUserProfile != null) {
+          await _saveFcmToken();
+        }
       }
 
       notifyListeners();
@@ -139,6 +181,7 @@ class AuthProvider extends ChangeNotifier {
       if (user != null) {
         _storage.write("uid", user.uid);
         await loadUserProfile(user.uid);
+        await _saveFcmToken();
         notifyListeners();
       }
       return null;
@@ -157,67 +200,7 @@ class AuthProvider extends ChangeNotifier {
     required String password,
     String subscription = 'free',
   }) async {
-    try {
-      // 1️⃣ Check if email already exists (Auth)
-      final methods = await FirebaseAuth.instance.fetchSignInMethodsForEmail(
-        businessEmail,
-      );
-
-      if (methods.isNotEmpty) return "This email already exists.";
-
-      // 2️⃣ Check if company code is unique
-      final existing =
-          await _firestore
-              .collection("businesses")
-              .where("companyCode", isEqualTo: companyCode)
-              .limit(1)
-              .get();
-      if (existing.docs.isNotEmpty) return "Company code already exists.";
-
-      // 3️⃣ Register admin user in Firebase Auth
-      final user = await _repo.register(businessEmail, password);
-      if (user == null) return "Failed to create admin user.";
-
-      currentUser = user;
-      _storage.write("uid", user.uid);
-
-      // 4️⃣ Create Admin Profile WITH FINAL businessId = companyCode
-      final profile = {
-        "uid": user.uid,
-        "name": adminName,
-        "phone": adminPhone,
-        "email": businessEmail,
-        "homeAddress": adminAddress,
-        "role": "super_admin",
-        "businessId": companyCode, // final, no need to update later
-        "companyName": companyName,
-        "createdAt": FieldValue.serverTimestamp(),
-      };
-
-      await _firestore.collection("users").doc(user.uid).set(profile);
-
-      // Save to local storage
-      await loadUserProfile(user.uid);
-
-      notifyListeners();
-
-      // 5️⃣ Create the business
-      await _firestore.collection("businesses").add({
-        "companyName": companyName,
-        "businessEmail": businessEmail,
-        "companyCode": companyCode,
-        "subscription": {
-          "plan": subscription,
-          "status": "active",
-          "updatedAt": FieldValue.serverTimestamp(),
-        },
-        "createdAt": FieldValue.serverTimestamp(),
-      });
-
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
+    return "Account registration for businesses is not available in-app.";
   }
 
   // REGISTER USER AND SAVE PROFILE
@@ -287,6 +270,7 @@ class AuthProvider extends ChangeNotifier {
           }, SetOptions(merge: true));
 
           await loadUserProfile(user.uid);
+          await _saveFcmToken();
           notifyListeners();
           return null;
         } else {
@@ -321,6 +305,7 @@ class AuthProvider extends ChangeNotifier {
 
       await _firestore.collection("users").doc(user.uid).set(profileData);
       await loadUserProfile(user.uid);
+      await _saveFcmToken();
       notifyListeners();
 
       return null;
@@ -334,55 +319,231 @@ class AuthProvider extends ChangeNotifier {
     required String companyName,
     required String businessEmail,
     required String companyCode,
-    required String adminName,
-    required String adminPhone,
-    required String adminAddress,
   }) async {
     final user = currentUser;
-    if (user == null) return "User not logged in";
+    if (user == null) return "Not logged in";
 
     try {
-      // Check uniqueness
-      final existing =
+      // Check if company code already exists
+      final existingBiz =
           await _firestore
               .collection("businesses")
               .where("companyCode", isEqualTo: companyCode)
               .limit(1)
               .get();
-      if (existing.docs.isNotEmpty) return "Company code already taken.";
 
-      // Create Business
-      await _firestore.collection("businesses").add({
+      if (existingBiz.docs.isNotEmpty) {
+        return "A business with this company code already exists.";
+      }
+
+      // Create the business document
+      final bizRef = _firestore.collection("businesses").doc();
+      await bizRef.set({
         "companyName": companyName,
         "businessEmail": businessEmail,
         "companyCode": companyCode,
-        "subscription": {
-          "plan": "free",
-          "status": "active",
-          "updatedAt": FieldValue.serverTimestamp(),
-        },
+        "ownerId": user.uid,
         "createdAt": FieldValue.serverTimestamp(),
-        "createdBy": user.uid,
+        "subscription": "free",
       });
 
-      // Add to User's Organizations & Set as Active
-      final orgEntry = {
+      // Add to user's organizations list
+      List currentOrgs = (currentUserProfile?['organizations'] as List?) ?? [];
+
+      currentOrgs.add({
         "id": companyCode,
         "name": companyName,
         "role": "super_admin",
-      };
+      });
 
-      await _firestore.collection("users").doc(user.uid).set({
-        "businessId": companyCode, // Set as active
-        "companyName": companyName,
-        "role": "super_admin",
-        "organizations": FieldValue.arrayUnion([orgEntry]),
-      }, SetOptions(merge: true));
+      await _firestore.collection("users").doc(user.uid).update({
+        "organizations": currentOrgs,
+      });
 
-      // Refresh Profile
-      await loadUserProfile(user.uid);
+      if (currentUserProfile != null) {
+        currentUserProfile!['organizations'] = currentOrgs;
+        _storage.write("profile", currentUserProfile);
+      }
+
+      // Switch to the new organization
+      await switchOrganization(companyCode);
+
       notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
 
+  // REQUEST ORGANIZATION DELETION (Admin Only)
+  Future<String?> requestOrganizationDeletion({
+    required String companyCode,
+    required String reason,
+  }) async {
+    final user = currentUser;
+    if (user == null) return "Not logged in";
+
+    try {
+      // Check if user is admin for this organization
+      List orgs = (currentUserProfile?['organizations'] as List?) ?? [];
+      final targetOrg = orgs.firstWhere(
+        (o) => o['id'] == companyCode,
+        orElse: () => null,
+      );
+
+      if (targetOrg == null) return "Organization not found in your account.";
+      if (targetOrg['role'] != 'admin' && targetOrg['role'] != 'super_admin') {
+        return "Only admins can request organization deletion.";
+      }
+
+      // Check if a pending request already exists
+      final existingRequest =
+          await _firestore
+              .collection("deletion_requests")
+              .where("companyCode", isEqualTo: companyCode)
+              .where("status", isEqualTo: "pending")
+              .limit(1)
+              .get();
+
+      if (existingRequest.docs.isNotEmpty) {
+        return "A deletion request for this organization is already pending.";
+      }
+
+      // Submit deletion request
+      await _firestore.collection("deletion_requests").add({
+        "companyCode": companyCode,
+        "companyName": targetOrg['name'],
+        "requestedBy": user.uid,
+        "requestedByEmail": user.email,
+        "requestedByName": currentUserProfile?['name'] ?? '',
+        "reason": reason,
+        "status": "pending",
+        "requestedAt": FieldValue.serverTimestamp(),
+      });
+
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // GET ORGANIZATION MEMBERS
+  Future<List<Map<String, dynamic>>> getOrganizationMembers(
+    String companyCode,
+  ) async {
+    try {
+      final snap =
+          await _firestore
+              .collection("users")
+              .where("businessId", isEqualTo: companyCode)
+              .get();
+
+      return snap.docs.map((doc) {
+        final data = Map<String, dynamic>.from(doc.data());
+        data['docId'] = doc.id;
+        return data;
+      }).toList();
+    } catch (e) {
+      print("Error fetching members: $e");
+      return [];
+    }
+  }
+
+  // CHANGE USER ROLE
+  // Role hierarchy: super_admin > admin > user
+  // Rules:
+  //   - super_admin can promote user → admin
+  //   - super_admin can promote admin → super_admin (own role becomes admin)
+  //   - super_admin can demote admin → user
+  //   - admin can promote user → admin
+  //   - admin CANNOT promote to super_admin
+  //   - admin CANNOT demote super_admin
+  //   - nobody can demote themselves
+  Future<String?> changeUserRole({
+    required String targetUserId,
+    required String companyCode,
+    required String newRole,
+  }) async {
+    final user = currentUser;
+    if (user == null) return "Not logged in";
+    if (user.uid == targetUserId) return "You cannot change your own role.";
+
+    try {
+      // Get my role for this org
+      List myOrgs = (currentUserProfile?['organizations'] as List?) ?? [];
+      final myOrg = myOrgs.firstWhere(
+        (o) => o['id'] == companyCode,
+        orElse: () => null,
+      );
+      if (myOrg == null) return "You are not part of this organization.";
+      final myRole = myOrg['role'] as String?;
+
+      // Get target user's profile
+      final targetDoc =
+          await _firestore.collection("users").doc(targetUserId).get();
+      if (!targetDoc.exists) return "User not found.";
+      final targetData = targetDoc.data()!;
+
+      // Get target's role in this org
+      List targetOrgs = (targetData['organizations'] as List?) ?? [];
+      final targetOrg = targetOrgs.firstWhere(
+        (o) => o['id'] == companyCode,
+        orElse: () => null,
+      );
+      if (targetOrg == null) return "Target user not in this organization.";
+      final targetCurrentRole = targetOrg['role'] as String?;
+
+      // Enforce role hierarchy
+      if (myRole == 'admin') {
+        // admin can only promote user → admin
+        if (targetCurrentRole == 'super_admin') {
+          return "Admins cannot change a super admin's role.";
+        }
+        if (newRole == 'super_admin') {
+          return "Only a super admin can promote to super admin.";
+        }
+      } else if (myRole != 'super_admin') {
+        return "You do not have permission to change roles.";
+      }
+
+      // If super_admin promotes someone to super_admin, swap roles
+      if (myRole == 'super_admin' && newRole == 'super_admin') {
+        // Demote myself to admin
+        for (var org in myOrgs) {
+          if (org['id'] == companyCode) {
+            org['role'] = 'admin';
+            break;
+          }
+        }
+        await _firestore.collection("users").doc(user.uid).update({
+          "organizations": myOrgs,
+          "role": 'admin',
+        });
+        if (currentUserProfile != null) {
+          currentUserProfile!['organizations'] = myOrgs;
+          currentUserProfile!['role'] = 'admin';
+          _storage.write("profile", currentUserProfile);
+        }
+      }
+
+      // Update target user's role in their organizations array
+      for (var org in targetOrgs) {
+        if (org['id'] == companyCode) {
+          org['role'] = newRole;
+          break;
+        }
+      }
+
+      // Update target's top-level role if this is their active org
+      Map<String, dynamic> updateData = {"organizations": targetOrgs};
+      if (targetData['businessId'] == companyCode) {
+        updateData['role'] = newRole;
+      }
+
+      await _firestore.collection("users").doc(targetUserId).update(updateData);
+
+      notifyListeners();
       return null;
     } catch (e) {
       return e.toString();
@@ -596,6 +757,7 @@ class AuthProvider extends ChangeNotifier {
 
   // LOGOUT
   Future<void> logout() async {
+    await _removeFcmToken();
     await _repo.logout();
     _storage.erase();
     currentUser = null;

@@ -28,8 +28,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool passwordVisible = false;
   bool confirmPasswordVisible = false;
 
-  String selectedRole = "user";
-  final roles = ["user", "admin", "super_admin"];
+
 
   @override
   Widget build(BuildContext context) {
@@ -116,38 +115,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                 _inputField("Home Address", homeAddress),
 
-                // ROLE DROPDOWN
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: DropdownButtonFormField<String>(
-                    value: selectedRole,
-                    decoration: InputDecoration(
-                      labelText: "Role",
-                      labelStyle: GoogleFonts.roboto(),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 14,
-                      ),
-                    ),
-                    items:
-                        roles.map((role) {
-                          return DropdownMenuItem(
-                            value: role,
-                            child: Text(
-                              role.toUpperCase().replaceAll("_", " "),
-                              style: GoogleFonts.roboto(),
-                            ),
-                          );
-                        }).toList(),
-                    onChanged: (val) => setState(() => selectedRole = val!),
-                  ),
-                ),
 
-                if (selectedRole != 'super_admin')
-                  _inputField("Company Code (Optional)", companyCode),
+                _inputField("Company Code (Optional)", companyCode),
 
                 const SizedBox(height: 10),
 
@@ -194,10 +163,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               email: email.text.trim(),
                               homeAddress: homeAddress.text.trim(),
                               password: password.text.trim(),
-                              role: selectedRole,
+                              role: "user",
                               companyCode:
-                                  (selectedRole == 'super_admin' ||
-                                          companyCode.text.trim().isEmpty)
+                                  companyCode.text.trim().isEmpty
                                       ? null
                                       : companyCode.text.trim(),
                             );

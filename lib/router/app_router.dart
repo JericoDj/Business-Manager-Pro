@@ -25,12 +25,10 @@ import 'package:my_business_manager/screens/users/dashboard_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/profile/change_password_screen.dart';
 import '../../screens/profile/help_support_screen.dart';
-import '../../screens/payment/success_screen.dart';
 
 import 'navigator_key.dart';
 import '../screens/admin/manage_users/admin_user_document_dashboard_screen.dart';
 import '../screens/admin/company_documents/company_documents_screen.dart';
-import '../screens/organization/create_organization_screen.dart';
 
 GoRouter appRouter = GoRouter(
   debugLogDiagnostics: true,
@@ -70,11 +68,6 @@ GoRouter appRouter = GoRouter(
       path: '/help-support',
       builder: (_, __) => const HelpSupportScreen(),
     ),
-    GoRoute(
-      path: '/create-organization',
-      builder: (_, __) => const CreateOrganizationScreen(),
-    ),
-    GoRoute(path: '/success', builder: (_, __) => const SuccessScreen()),
 
     /// ================================
     /// ADMIN DASHBOARD (Protected)
